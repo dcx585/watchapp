@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
             @Override
             @Nullable
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                java.net.URI uri = request.getUrl();
+                android.net.Uri uri = request.getUrl();
                 String host = uri.getHost() == null ? "" : uri.getHost();
                 if (host.equals("hq.sinajs.cn")) {
                     try {
