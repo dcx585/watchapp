@@ -49,20 +49,34 @@ jobs:
         with:
           gradle-version: '8.5'
 
-      - name: Decode keystore
+      - name: Decode keystore (if secret present)
         run: |
-          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > release.keystore
-          echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/release.keystore" >> "$GITHUB_ENV"
-          ls -la release.keystore
+          if [ -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > release.keystore
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "No release keystore secret; falling back to debug build"
+            echo "USE_DEBUG=true" >> "$GITHUB_ENV"
+          fi
 
       - name: Build APK (signed release)
+        if: env.USE_DEBUG != 'true'
         run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Build APK (debug fallback)
+        if: env.USE_DEBUG == 'true'
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/Watchapp-v${VERSION_NAME}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "out/watchapp-latest.apk"
+          if [ "$USE_DEBUG" = "true" ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "out/Watchapp-v${VERSION_NAME}.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "out/watchapp-latest.apk"
+          else
+            cp app/build/outputs/apk/release/app-release.apk "out/Watchapp-v${VERSION_NAME}.apk"
+            cp app/build/outputs/apk/release/app-release.apk "out/watchapp-latest.apk"
+          fi
           ls -la out/
 
       - name: Upload APK artifact
