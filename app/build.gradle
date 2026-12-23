@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.minis.watchapp'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.minis.watchapp"
+        minSdk 26
+        targetSdk 34
+        versionCode __VC__
+        versionName "__VERSION__"
+
+        /* ★ 只打手机用的 ARM 架构 —— 默认会带上 x86/x86_64 模拟器库（21MB），
+           真机用不到，砍掉能把 APK 从 40MB 压到 ~19MB */
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("KEYSTORE_FILE") ?: project.rootProject.file("missing.keystore"))
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+            keyAlias "watchapp"
+            keyPassword System.getenv("KEYSTORE_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        encoding "UTF-8"
+    }
+
+    androidResources {
+        noCompress 'json'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.12.0'
+}

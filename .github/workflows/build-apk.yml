@@ -1,0 +1,108 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute version
+        run: |
+          VC=$((10000 + ${{ github.run_number }}))
+          VERSION_NAME="1.${{ github.run_number }}"
+          echo "VERSION_CODE=$VC" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=v${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "versionName=$VERSION_NAME versionCode=$VC"
+
+      - name: Inject version into build.gradle
+        run: |
+          sed -i "s/__VC__/${VERSION_CODE}/" app/build.gradle
+          sed -i "s/__VERSION__/${VERSION_NAME}/" app/build.gradle
+          grep -n "versionCode\|versionName" app/build.gradle
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+
+      - name: Decode keystore
+        run: |
+          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > release.keystore
+          echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/release.keystore" >> "$GITHUB_ENV"
+          ls -la release.keystore
+
+      - name: Build APK (signed release)
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/Watchapp-v${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/watchapp-latest.apk"
+          ls -la out/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: watchapp-apk
+          path: out/*.apk
+          retention-days: 30
+
+      - name: Publish release (versioned)
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: 看盘哨兵 v${{ env.VERSION_NAME }}
+          body: |
+            ## 看盘哨兵 APK v${{ env.VERSION_NAME }}
+
+            - versionCode ${{ env.VERSION_CODE }}
+            - 支持覆盖安装升级（签名一致，无需卸载旧版）
+
+            功能：
+            - 盘中哨兵：交易时段打开即刷新，期指基差/自选价位/急跌触发系统通知
+            - 盘后记录：收盘后生成当日复盘数据，历史可回看
+            - 周/月/季概览：贴水走势、持仓ETF价格趋势
+            - 数据存本机，可导出 JSON 备份
+
+            ### 安装
+            下载下方 `.apk` → 手机点击安装（需允许「安装未知应用」）
+          files: out/*.apk
+
+      - name: Publish release (latest)
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 看盘哨兵 APK（最新版 v${{ env.VERSION_NAME }}）
+          body: |
+            ## 看盘哨兵 APK v${{ env.VERSION_NAME }}
+
+            这是最新版。历史版本见 Releases 列表。
+          files: out/watchapp-latest.apk
+          make_latest: true

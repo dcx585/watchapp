@@ -1,0 +1,22 @@
+{
+  "comment": "自选与价位。levels: support支撑/resist压力/watch观察。directional: up=向上触发, down=向下触发。价位为空则不触发。",
+  "updated": "2026-12-23",
+  "items": [
+    {"code": "sh000688", "name": "科创50", "kind": "index",
+     "levels": [
+       {"label": "下平台", "price": 1200.0, "side": "down"},
+       {"label": "破位价", "price": 1270.0, "side": "down"},
+       {"label": "颈线", "price": 1280.0, "side": "up"},
+       {"label": "MA60带", "price": 1360.0, "side": "up"}
+     ]},
+    {"code": "sh588000", "name": "科创50ETF华夏", "kind": "etf", "levels": []},
+    {"code": "sh512480", "name": "半导体ETF", "kind": "etf", "levels": []},
+    {"code": "sh512400", "name": "有色金属ETF", "kind": "etf",
+     "levels": [
+       {"label": "年内低点", "price": 0.98, "side": "down"},
+       {"label": "半年线", "price": 1.08, "side": "up"}
+     ]},
+    {"code": "sh560530", "name": "中证A500ETF", "kind": "etf", "levels": []},
+    {"code": "sh000510", "name": "中证A500指数", "kind": "index", "levels": []}
+  ]
+}

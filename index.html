@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>看盘哨兵</title>
+<style>
+:root{--bg:#fafafa;--card:#fff;--ink:#1a1a1a;--sub:#71717a;--line:#e4e4e7;
+--up:#dc2626;--down:#16a34a;--accent:#2563eb;--warn:#d97706;--r:12px}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC",sans-serif;padding-bottom:70px}
+.wrap{max-width:520px;margin:0 auto;padding:12px}
+.hd{display:flex;justify-content:space-between;align-items:baseline;padding:6px 4px 12px}
+.hd h1{font-size:18px}.hd span{font-size:12px;color:var(--sub)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:8px 0;border:1px solid var(--line);background:var(--card);border-radius:10px;font-size:14px;color:var(--sub)}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:10px}
+.card h3{font-size:13px;color:var(--sub);margin-bottom:8px;font-weight:500}
+.row{display:flex;justify-content:space-between;align-items:baseline;padding:3px 0;font-size:14px}
+.row .n{color:var(--sub);font-size:13px}
+.pos{color:var(--up)}.neg{color:var(--down)}.muted{color:var(--sub)}
+.alert{border-left:3px solid var(--warn);padding:6px 10px;font-size:13px;margin:4px 0;background:#fffbeb;border-radius:0 8px 8px 0}
+.miss{color:var(--sub);font-style:italic;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{padding:4px 2px;border-bottom:1px solid var(--line)}
+td:last-child,td:nth-child(3){text-align:right;font-variant-numeric:tabular-nums}
+.lvl{font-size:12px;color:var(--sub)}
+.lvl b{font-weight:600;color:var(--ink)}
+.hit{color:var(--warn);font-weight:600}
+textarea{width:100%;min-height:60px;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:14px}
+.btn{display:inline-block;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:13px;margin-top:6px}
+.note{font-size:13px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.note .t{color:var(--sub);font-size:11px}
+.empty{color:var(--sub);font-size:13px;text-align:center;padding:20px 0}
+.nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex}
+.nav button{flex:1;padding:10px 0;font-size:12px;color:var(--sub);background:none;border:none}
+.nav button.on{color:var(--accent);font-weight:600}
+canvas{width:100%;height:120px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hd"><h1>看盘哨兵</h1><span id="liveTime">--</span></div>
+  <div class="tabs">
+    <button onclick="v('trade')" id="b-trade" class="on">交易</button>
+    <button onclick="v('watch')" id="b-watch">价位</button>
+    <button onclick="v('recs')" id="b-recs">复盘</button>
+  </div>
+  <div id="trade"></div>
+  <div id="watch" style="display:none"></div>
+  <div id="recs" style="display:none"></div>
+</div>
+<div class="nav">
+  <button onclick="v('trade')">盘中</button>
+  <button onclick="v('watch')">价位</button>
+  <button onclick="v('recs')">复盘</button>
+</div>
+<script id="embedded-data" type="application/json">{"live": {"time": "15:58:52", "date": "2026-12-23", "indices": {"sh000001": {"name": "上证指数", "open": 3592.7448, "prev": 3603.0574, "price": 3578.6268, "high": 3606.91, "low": 3568.3673, "pct": -0.68, "status": "ok", "time": "15:35:57"}, "sz399001": {"name": "深证成指", "open": 10608.556, "prev": 10621.371, "price": 10437.285, "high": 10637.393, "low": 10415.487, "pct": -1.73, "status": "ok", "time": "15:00:03"}, "sz399006": {"name": "创业板指", "open": 2286.326, "prev": 2284.842, "price": 2227.326, "high": 2290.302, "low": 2222.099, "pct": -2.52, "status": "ok", "time": "15:00:03"}, "sh000688": {"name": "科创50", "open": 1276.9788, "prev": 1280.3489, "price": 1246.213, "high": 1289.8655, "low": 1242.9761, "pct": -2.67, "status": "ok", "time": "15:35:39"}, "sh000016": {"name": "上证50", "open": 2759.5686, "prev": 2765.1781, "price": 2764.6326, "high": 2776.3809, "low": 2753.6243, "pct": -0.02, "status": "ok", "time": "15:35:57"}, "sh000300": {"name": "沪深300", "open": 3948.9521, "prev": 3956.5488, "price": 3929.449, "high": 3964.7326, "low": 3915.9503, "pct": -0.68, "status": "ok", "time": "15:35:39"}, "sh000905": {"name": "中证500", "open": 6467.7564, "prev": 6485.1766, "price": 6376.702, "high": 6490.4439, "low": 6362.8099, "pct": -1.67, "status": "ok", "time": "15:35:39"}, "sh000852": {"name": "中证1000", "open": 6115.317, "prev": 6132.673, "price": 5994.3403, "high": 6147.4128, "low": 5969.1939, "pct": -2.26, "status": "ok", "time": "15:30:36"}}, "futures": {"IF": {"close": 3855.6, "chg_settle": -27.8, "oi": 149616.0, "d_oi": -1316, "status": "ok", "spot": 3929.449, "basis": -73.8, "basis_pct": -1.88}, "IH": {"close": 2715.4, "chg_settle": 0.2, "oi": 54575.0, "d_oi": -745, "status": "ok", "spot": 2764.6326, "basis": -49.2, "basis_pct": -1.78}, "IC": {"close": 6226.4, "chg_settle": -123.8, "oi": 152791.0, "d_oi": 2780, "status": "ok", "spot": 6376.702, "basis": -150.3, "basis_pct": -2.36}, "IM": {"close": 5850.2, "chg_settle": -149.4, "oi": 262278.0, "d_oi": 8947, "status": "ok", "spot": 5994.3403, "basis": -144.1, "basis_pct": -2.4}}, "alerts": [["急跌", "科创50 -2.67%，现价1246.213"], ["急跌", "创业板指 -2.52%，现价2227.326"], ["科创50", "跌破破位价 1270.0，现价1246.213（-2.67%）"], ["科创50", "盘中触及颈线 1280.0后回落，现价1246.213（-2.67%）"]]}, "wl": {"comment": "自选与价位。levels: support支撑/resist压力/watch观察。directional: up=向上触发, down=向下触发。价位为空则不触发。", "updated": "2026-12-23", "items": [{"code": "sh000688", "name": "科创50", "kind": "index", "levels": [{"label": "下平台", "price": 1200.0, "side": "down"}, {"label": "破位价", "price": 1270.0, "side": "down"}, {"label": "颈线", "price": 1280.0, "side": "up"}, {"label": "MA60带", "price": 1360.0, "side": "up"}]}, {"code": "sh588000", "name": "科创50ETF华夏", "kind": "etf", "levels": []}, {"code": "sh512480", "name": "半导体ETF", "kind": "etf", "levels": []}, {"code": "sh512400", "name": "有色金属ETF", "kind": "etf", "levels": [{"label": "年内低点", "price": 0.98, "side": "down"}, {"label": "半年线", "price": 1.08, "side": "up"}]}, {"code": "sh560530", "name": "中证A500ETF", "kind": "etf", "levels": []}, {"code": "sh000510", "name": "中证A500指数", "kind": "index", "levels": []}]}, "idx": [{"date": "2026-12-23", "kc50_pct": -2.67, "im_basis": -2.4, "im_doi": 8947, "notes": 1}], "record": {"date": "2026-12-23", "generated": "2026-12-23T16:01:19+08:00", "indices": {"sh000001": {"name": "上证指数", "open": 3592.7448, "prev": 3603.0574, "price": 3578.6268, "high": 3606.91, "low": 3568.3673, "pct": -0.68, "status": "ok", "time": "15:35:57"}, "sz399001": {"name": "深证成指", "open": 10608.556, "prev": 10621.371, "price": 10437.285, "high": 10637.393, "low": 10415.487, "pct": -1.73, "status": "ok", "time": "15:00:03"}, "sz399006": {"name": "创业板指", "open": 2286.326, "prev": 2284.842, "price": 2227.326, "high": 2290.302, "low": 2222.099, "pct": -2.52, "status": "ok", "time": "15:00:03"}, "sh000688": {"name": "科创50", "open": 1276.9788, "prev": 1280.3489, "price": 1246.213, "high": 1289.8655, "low": 1242.9761, "pct": -2.67, "status": "ok", "time": "15:35:39"}, "sh000016": {"name": "上证50", "open": 2759.5686, "prev": 2765.1781, "price": 2764.6326, "high": 2776.3809, "low": 2753.6243, "pct": -0.02, "status": "ok", "time": "15:35:57"}, "sh000300": {"name": "沪深300", "open": 3948.9521, "prev": 3956.5488, "price": 3929.449, "high": 3964.7326, "low": 3915.9503, "pct": -0.68, "status": "ok", "time": "15:35:39"}, "sh000905": {"name": "中证500", "open": 6467.7564, "prev": 6485.1766, "price": 6376.702, "high": 6490.4439, "low": 6362.8099, "pct": -1.67, "status": "ok", "time": "15:35:39"}, "sh000852": {"name": "中证1000", "open": 6115.317, "prev": 6132.673, "price": 5994.3403, "high": 6147.4128, "low": 5969.1939, "pct": -2.26, "status": "ok", "time": "15:30:36"}}, "futures": {"IF": {"close": 3855.6, "chg_settle": -27.8, "oi": 149616.0, "d_oi": -1316, "status": "ok", "spot": 3929.449, "basis": -73.8, "basis_pct": -1.88}, "IH": {"close": 2715.4, "chg_settle": 0.2, "oi": 54575.0, "d_oi": -745, "status": "ok", "spot": 2764.6326, "basis": -49.2, "basis_pct": -1.78}, "IC": {"close": 6226.4, "chg_settle": -123.8, "oi": 152791.0, "d_oi": 2780, "status": "ok", "spot": 6376.702, "basis": -150.3, "basis_pct": -2.36}, "IM": {"close": 5850.2, "chg_settle": -149.4, "oi": 262278.0, "d_oi": 8947, "status": "ok", "spot": 5994.3403, "basis": -144.1, "basis_pct": -2.4}}, "prev_close_basis": {"IF": -1.88, "IH": -1.78, "IC": -2.36, "IM": -2.4}, "treasury_futures": {"TS": {"close": 102.816, "chg_settle": 0.006, "d_oi": -1931, "status": "ok"}, "TF": {"close": 107.08, "chg_settle": -0.005, "d_oi": -2985, "status": "ok"}, "T": {"close": 110.515, "chg_settle": -0.015, "d_oi": -4295, "status": "ok"}, "TL": {"close": 119.55, "chg_settle": 0.01, "d_oi": -4293, "status": "ok"}}, "commodities": {"nf_AU0": {"name": "黄金连续", "pct": -0.04, "status": "ok"}, "nf_AG0": {"name": "白银连续", "pct": -0.32, "status": "ok"}, "nf_CU0": {"name": "铜连续", "pct": -0.15, "status": "ok"}, "nf_SC0": {"name": "上海原油连续", "pct": -1.91, "status": "ok"}, "nf_RB0": {"name": "螺纹钢连续", "pct": 0.0, "status": "ok"}, "nf_I0": {"name": "铁矿石连续", "pct": -0.16, "status": "ok"}, "hf_XAU": {"name": "伦金", "close": 3607.4, "prev_close": 3599.32, "pct": 0.11, "status": "ok"}, "hf_CAD": {"name": "伦铜", "close": 11929.8, "prev_close": 11943.0, "pct": -0.59, "status": "ok"}, "hf_OIL": {"name": "布油", "close": 89.53, "prev_close": 91.34, "pct": -1.94, "status": "ok"}}, "us": {"道琼斯": {"close": 49781.23, "prev": 49799.83, "pct": -0.04}, "纳斯达克": {"close": 24745.98, "prev": 25017.28, "pct": -1.08}, "标普500": {"close": 7318.07, "prev": 7349.16, "pct": -0.42}}, "ust": {"status": "ok", "date": "12/22/2026", "y2": 4.85, "y10": 5.02, "y30": 5.41}, "etf_shares": {"status": "ok", "date": "2026-12-22", "actual_date": "2026-12-22（当日数据T+1，回退至最近可得）", "vol_wan": {"50ETF": 2670816.68, "300ETF": 6733398.77, "500ETF": 1459496.86, "30年国债": 36127.81}}, "margin_telegram": "【两市融资余额减少85.67亿元】财联社12月23日电，截至12月22日，上交所融资余额报11514.41亿元，较前一交易日减少52.07亿元；深交所融资余额报10354.16亿元，较前一交易日减少33.6亿元；两市合计21868.57亿元，较前一交易日减少85.67亿元。", "lianban_telegram": "【12月23日连板股分析：连板股晋级率不足一成 粤宏远A走出5连板】今日共32股涨停，连板股总数5只，其中三连板及以上个股1只，上一交易日共11只连板股，连板股晋级率9.09%（不含ST股、退市股）。个股方面，全市场连续第二个交易日超4400只个股下跌，逾20股跌停，其中国光电器、电科芯片等2连跌停。部分高位股早盘一度开展反核行情，二六三撬开跌停板直线拉升翻红，吉大正元、荣联科技等纷纷跟随，但受大", "shouping_telegram": "【收评：双创指数均跌超2% 沪深两市成交额仅1.31万亿】财联社12月23日电，市场震荡走低，双创指数均跌超2%。沪深两市成交额1.31万亿，较上一个交易日缩量1230亿。全市场超4800只个股下跌。盘面上，光刻机、光刻胶概念表现活跃，东方嘉盛、西陇科学、华亚智能涨停；食品股反复活跃，安记食品2连板，同庆楼、好当家、东方海洋涨停；量子科技概念震荡回升，东信和平4天2板，恒宝股份3天2板。下跌方面，", "nanxiang_telegram": "缺失", "asia": {"日经225": {"pct": "跌1.25%", "close": 60252.16}, "KOSPI": {"pct": "涨0.97%", "close": 5223.44}, "来源": "财联社电报"}, "notes": [{"t": "12-23 16:01", "x": "测试笔记：底仓逻辑今天要靠明早ETF份额验证"}]}}</script>
+<script>
+const fmt=(v,d=2)=>v==null?'<span class="miss">缺失</span>':v.toFixed(d);
+const pct=v=>v==null?'<span class="miss">缺失</span>':`<span class="${v>=0?'pos':'neg'}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
+async function j(u){const r=await fetch(u+'?t='+Date.now());if(!r.ok)throw 0;return r.json()}
+
+let live=null,wl=null,idxList=null,curRec=null;
+async function load(){
+ try{const emb=JSON.parse(document.getElementById('embedded-data').textContent);
+  live=emb.live;wl=emb.wl;idxList=emb.idx;curRec=emb.record;}catch(e){}
+ render()}
+
+function v(t){
+ for(const x of ['trade','watch','recs']){document.getElementById(x).style.display=x===t?'':'none';
+ document.getElementById('b-'+x).classList.toggle('on',x===t)}
+ if(t==='recs')renderRecs();if(t==='watch')renderWatch()}
+
+function render(){
+ const t=document.getElementById('trade');
+ if(!live){t.innerHTML='<div class="card"><div class="empty">盘中暂无数据，脚本在交易时段每10分钟刷新</div></div>';return}
+ document.getElementById('liveTime').textContent=live.date+' '+live.time+' 抓取';
+ const ix=live.indices;
+ const rows=[['上证','sh000001'],['创业板','sz399006'],['科创50','sh000688'],['上证50','sh000016'],['沪深300','sh000300'],['中证1000','sh000852']];
+ let h='<div class="card"><h3>指数</h3>';
+ for(const[n,c]of rows){const r=ix[c];if(!r){continue}
+  h+=`<div class="row"><span class="n">${r.name}</span><span>${fmt(r.price)}</span>${pct(r.pct)}</div>`}
+ h+='</div><div class="card"><h3>期指基差（现货收盘口径）</h3>';
+ const fk={IF:'IF2703',IH:'IH2703',IC:'IC2703',IM:'IM2703'};
+ for(const p in fk){const r=live.futures[p];
+  if(!r||r.status!=='ok'){h+=`<div class="row"><span class="n">${p}</span><span class="miss">缺失</span></div>`;continue}
+  const bp=r.basis_pct;
+  h+=`<div class="row"><span class="n">${p} ${fk[p]}</span><span>${fmt(r.close)}</span><span>基差 <b class="${bp!=null&&bp<=-3?'hit':''}">${pct(bp)}</b> ΔOI ${r.d_oi>=0?'+':''}${r.d_oi}</span></div>`}
+ h+='</div>';
+ if(live.alerts&&live.alerts.length){h+='<div class="card"><h3>触发</h3>'+live.alerts.map(a=>`<div class="alert">${a[0]}：${a[1]}</div>`).join('')+'</div>'}
+ t.innerHTML=h}
+
+function renderWatch(){
+ const el=document.getElementById('watch');
+ if(!wl){el.innerHTML='<div class="card"><div class="empty">无自选</div></div>';return}
+ let h='<div class="card"><h3>自选价位（'+ (wl.updated||'') +'）</h3>';
+ const ix=live?live.indices:{};
+ for(const it of wl.items){
+  const r=ix[it.code];
+  h+=`<div class="row"><span class="n">${it.name}</span>`;
+  if(r&&r.status==='ok'){
+   const lvls=it.levels||[];
+   let lv='';
+   for(const l of lvls){
+    let cls=(l.side==='down'&&r.price<=l.price)||(l.side==='up'&&r.price>=l.price)?'hit':'';
+    lv+=`<span class="${cls}">${l.label} ${l.price} </span>`}
+   h+=`<span>${fmt(r.price)} ${pct(r.pct)}</span></div>`;
+   if(lvls.length)h+=`<div class="lvl" style="padding-left:0">${lv}</div>`;
+  } else h+='<span class="miss">缺失</span></div>';
+ }
+ h+='</div><div class="card"><h3>说明</h3><div class="lvl">价位触及（向上/向下）或期指危机指纹时，系统自动推送通知。价位在 data/watchlist.json 里加改。</div></div>';
+ el.innerHTML=h}
+
+async function renderRecs(){
+ const el=document.getElementById('recs');
+ let h='<div class="card"><h3>周/月季概览（科创50日涨跌%）</h3>';
+ if(idxList&&idxList.length){
+  h+='<table>'+idxList.slice(-20).reverse().map(e=>
+   `<tr><td>${e.date.slice(5)}</td><td class="${e.kc50_pct>=0?'pos':'neg'}">${e.kc50_pct!=null?(e.kc50_pct>=0?'+':'')+e.kc50_pct.toFixed(2)+'%':'-'}</td><td class="lvl">IM基差 ${e.im_basis!=null?e.im_basis.toFixed(2)+'%':'-'} ΔOI ${e.im_doi!=null?e.im_doi:'-'}</td></tr>`).join('')+'</table>';
+ } else h+='<div class="empty">暂无历史记录，盘后自动生成</div>';
+ h+='</div>';
+ if(curRec){
+  h+='<div class="card"><h3>'+curRec.date+' 详情</h3>';
+  h+=`<div class="row"><span class="n">两融</span><span class="lvl">${(curRec.margin_telegram||'缺失').slice(0,60)}…</span></div>`;
+  h+=`<div class="row"><span class="n">连板</span><span class="lvl">${(curRec.lianban_telegram||'').slice(0,60)}…</span></div>`;
+  const es=curRec.etf_shares;
+  if(es.status==='ok')h+=`<div class="row"><span class="n">ETF份额(${es.actual_date||es.date})</span><span class="lvl">${Object.entries(es.vol_wan).map(([k,v])=>k+' '+(v/10000).toFixed(1)+'亿').join(' / ')}</span></div>`;
+  if(curRec.notes&&curRec.notes.length)h+='<h3>笔记</h3>'+curRec.notes.map(n=>`<div class="note"><span class="t">${n.t}</span><br>${n.x}</div>`).join('');
+  h+='<div class="lvl" style="margin-top:8px">记笔记：在 Minis 对话里说「笔记：今天的判断…」即可存入当日记录。</div></div>';
+ }
+ el.innerHTML=h;
+}
+
+async function pickRec(date){
+ if(!idxList||!idxList.length)return;
+ curRec=await j('data/records/'+(date||idxList[idxList.length-1].date)+'.json');
+ renderRecs();
+}
+load();setInterval(load,60000);
+</script>
+</body>
+</html>

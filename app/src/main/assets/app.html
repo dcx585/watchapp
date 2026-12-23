@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>看盘哨兵</title>
+<style>
+:root{--bg:#fafafa;--card:#fff;--ink:#1a1a1a;--sub:#71717a;--line:#e4e4e7;
+--up:#dc2626;--down:#16a34a;--accent:#2563eb;--warn:#d97706;--r:12px}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC",sans-serif;padding:0 0 76px}
+.wrap{max-width:520px;margin:0 auto;padding:12px}
+.hd{display:flex;justify-content:space-between;align-items:baseline;padding:8px 4px 12px}
+.hd h1{font-size:19px}
+.hd .st{font-size:12px;color:var(--sub)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:9px 0;border:1px solid var(--line);background:var(--card);border-radius:11px;font-size:14px;color:var(--sub)}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:10px}
+.card h3{font-size:13px;color:var(--sub);margin-bottom:8px;font-weight:500;display:flex;justify-content:space-between}
+.row{display:flex;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:14px;gap:8px}
+.row .n{color:var(--sub);font-size:13px;flex-shrink:0}
+.pos{color:var(--up)}.neg{color:var(--down)}.muted{color:var(--sub)}
+.alert{border-left:3px solid var(--warn);padding:7px 10px;font-size:13px;margin:5px 0;background:#fffbeb;border-radius:0 8px 8px 0}
+.miss{color:var(--sub);font-style:italic;font-size:12px}
+.lvl{font-size:12px;color:var(--sub);padding:2px 0}
+.lvl .hit{color:var(--warn);font-weight:600}
+.btn{padding:7px 16px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:13px;color:var(--ink)}
+.btn.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+.field{display:flex;gap:6px;align-items:center;margin:6px 0;font-size:13px}
+.field input{flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+.field .lb{color:var(--sub);width:64px;flex-shrink:0}
+.nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:9}
+.nav button{flex:1;padding:11px 0 13px;font-size:12px;color:var(--sub);background:none;border:none}
+.nav button.on{color:var(--accent);font-weight:600}
+.pct{font-variant-numeric:tabular-nums}
+.set{font-size:13px;color:var(--sub);padding:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hd"><h1>看盘哨兵</h1><span class="st" id="st">初始化…</span></div>
+  <div class="tabs">
+    <button id="b-trade" class="on">盘中</button>
+    <button id="b-watch">价位</button>
+    <button id="b-set">设置</button>
+  </div>
+  <div id="trade"></div>
+  <div id="watch" style="display:none"></div>
+  <div id="set" style="display:none"></div>
+</div>
+<div class="nav">
+  <button data-v="trade" class="on">盘中</button>
+  <button data-v="watch">价位</button>
+  <button data-v="set">设置</button>
+</div>
+<p id="netfail" style="display:none;background:#fffbeb;border-left:3px solid var(--warn);padding:7px 10px;font-size:13px;border-radius:0 8px 8px 0;margin:10px 0">行情接口加载失败（网络或接口波动），指数/ETF会显示缺失。<button class="btn" onclick="refresh(false)">重试</button></p>
+<script>
+'use strict';
+/* ========== 存储：优先原生 Bridge，降级 localStorage ========== */
+const hasBridge = typeof window.WatchBridge !== 'undefined';
+const store = {
+  get(k){ try{ return hasBridge ? (WatchBridge.loadState(k)||'') : (localStorage.getItem(k)||''); }catch(e){ return localStorage.getItem(k)||''; } },
+  set(k,v){ try{ if(hasBridge) WatchBridge.saveState(k,v); else localStorage.setItem(k,v);}catch(e){ localStorage.setItem(k,v);} }
+};
+function jget(k,d){ const s=store.get(k); if(!s) return d; try{ return JSON.parse(s); }catch(e){ return d; } }
+function jset(k,v){ store.set(k, JSON.stringify(v)); }
+
+/* ========== 自选配置（默认预置） ========== */
+const DEFAULT_WL = {
+  items: [
+    {code:'sh000688', name:'科创50', levels:[
+      {label:'下平台', price:1200, side:'down'},
+      {label:'破位价', price:1270, side:'down'},
+      {label:'颈线', price:1280, side:'up'},
+      {label:'MA60带', price:1360, side:'up'}]},
+    {code:'sh588000', name:'科创50ETF', levels:[]},
+    {code:'sh512480', name:'半导体ETF', levels:[]},
+    {code:'sh512400', name:'有色金属ETF', levels:[]},
+    {code:'sh560530', name:'中证A500ETF', levels:[]},
+    {code:'sh000510', name:'中证A500指数', levels:[]}
+  ]
+};
+let WL = jget('watchlist', null) || DEFAULT_WL;
+
+/* ========== 行情：腾讯 JSONP（qt.gtimg.cn 支持 callback，WebView 直连无 CORS 问题） ========== */
+function jsonp(url){
+  return new Promise((res, rej)=>{
+    const cb = '_cb'+Math.random().toString(36).slice(2);
+    const sc = document.createElement('script');
+    const timer = setTimeout(()=>{ cleanup(); rej(new Error('timeout')); }, 8000);
+    function cleanup(){ clearTimeout(timer); delete window[cb]; sc.remove(); }
+    window[cb] = d => { cleanup(); res(d); };
+    sc.onerror = ()=>{ cleanup(); rej(new Error('net')); };
+    sc.src = url + (url.includes('?')?'&':'?') + 'callback=' + cb;
+    document.head.appendChild(sc);
+  });
+}
+/* 腾讯 r=股票代码 原始文本接口（JSONP 包装）。字段：v_sh000688="1~科创50~sh000688~现价~昨收~开~量~..." */
+async function fetchQuotes(codes){
+  const q = codes.map(c=> (c.startsWith('sh')||c.startsWith('sz')? c : c)).join(',');
+  const txt = await jsonp('https://qt.gtimg.cn/q='+q);
+  return txt;
+}
+/* 腾讯返回的是 js 赋值文本，非标准 JSONP —— 单独处理 */
+function fetchRaw(codes){
+  return new Promise((res, rej)=>{
+    const sc = document.createElement('script');
+    const timer = setTimeout(()=>{ sc.remove(); rej(new Error('timeout')); }, 8000);
+    sc.src = 'https://qt.gtimg.cn/q='+codes.join(',');
+    sc.onload = ()=>{ clearTimeout(timer); sc.remove(); res(null); };
+    sc.onerror = ()=>{ clearTimeout(timer); sc.remove(); rej(new Error('net')); };
+    document.head.appendChild(sc);
+  });
+}
+/* 全局行情单 */
+let Q = {};   /* {code: {name, price, prev, pct, high, low, time}} */
+let FUT = {}; /* {IM: {close, presettle, basis_pct, chg_settle}} */
+
+const IDX_CODES = ['sh000001','sz399001','sz399006','sh000688','sh000016','sh000300','sh000905','sh000852'];
+const FUT_SPOT = {IF:'sh000300', IH:'sh000016', IC:'sh000905', IM:'sh000852'};
+
+function parseTxVar(raw){
+  /* 腾讯 js 文本：v_sh000688="1~科创50~000688~1246.21~1280.35~..."; —— 直接 eval 赋值后从 Q 取 */
+  raw.replace(/\s/g,'');
+  return raw;
+}
+function txParseLine(line){
+  const m = line.match(/v_(\w+)="([^"]*)"/);
+  if(!m) return null;
+  const f = m[2].split('~');
+  if(f.length < 6) return null;
+  /* 常规股票/指数字段：0市场类别 1名称 2代码 3现价 4昨收 5今开 6成交量 7外盘 8内盘 ... 33最高 34最低 ... 30时间 */
+  const price = parseFloat(f[3]), prev = parseFloat(f[4]);
+  if(!isFinite(price) || !isFinite(prev) || prev===0) return null;
+  return {code:m[1], name:f[1], price, prev,
+    pct:+((price-prev)/prev*100).toFixed(2),
+    high:parseFloat(f[33])||price, low:parseFloat(f[34])||price,
+    time:f[30]||''};
+}
+
+/* 期货：腾讯不支持 nf_ 代码。新浪 hq.sinajs.cn 强校验 Referer —— 原生壳里
+   shouldInterceptRequest 已注入 finance.sina.com.cn Referer，可正常返回；
+   浏览器直接预览（minis://）无此特权，期指显示缺失属预期（SC-003）。 */
+async function fetchAll(){
+  /* 指数与ETF */
+  const all = IDX_CODES.concat(WL.items.map(i=>i.code)).filter((v,i,a)=>a.indexOf(v)===i);
+  try{ await fetchRaw(all); }catch(e){}
+  /* window 里现在是 v_shXXXXXX 赋值 —— 读取并解析 */
+  Q = {};
+  for(const c of all){
+    try{
+      const raw = window['v_'+c];
+      if(typeof raw === 'string'){
+        const r = txParseLine('v_'+c+'="'+raw+'"');
+        if(r) Q[c] = r;
+      }
+    }catch(e){}
+  }
+  /* 期货：尝试新浪（部分 WebView 环境无 Referer 也放行），失败则用缓存 */
+  try{
+    await fetchFutSina();
+  }catch(e){ /* FUT 保留上次值 */ }
+}
+function fetchFutSina(){
+  return new Promise((res)=>{
+    const codes=['nf_IM0','nf_IC0','nf_IF0','nf_IH0'];
+    const sc=document.createElement('script');
+    const done=()=>{ sc.remove(); res(); };
+    const timer=setTimeout(done, 6000);
+    /* 新浪返回 var hq_str_nf_IM0="..."; 直接赋值式，解析 window.hq_str_nf_IM0 */
+    sc.src='https://hq.sinajs.cn/list='+codes.join(',');
+    sc.onload=()=>{ clearTimeout(timer);
+      for(const p of ['IF','IH','IC','IM']){
+        const raw = window['hq_str_nf_'+p+'0'];
+        if(typeof raw==='string' && raw.split(',').length>16){
+          const f=raw.split(',');
+          const close=parseFloat(f[3]), hi=parseFloat(f[9]), lo=parseFloat(f[10]);
+          const presettle=(hi+lo)/2;
+          const sp=Q[FUT_SPOT[p]];
+          FUT[p]={close, presettle, chg_settle:+(close-presettle).toFixed(1),
+            basis_pct: sp? +((close-sp.price)/sp.price*100).toFixed(2) : null, oi:+f[6]};
+        }
+      }
+      done(); };
+    sc.onerror=()=>{ clearTimeout(timer); done(); };
+    document.head.appendChild(sc);
+  });
+}
+
+/* ========== 触发规则 + 通知 ========== */
+let lastFired = jget('fired', {});   /* {key: ts} */
+function dedupOk(key){
+  const now=Date.now(), HALF=30*60*1000;
+  if(lastFired[key] && now-lastFired[key] < HALF) return false;
+  lastFired[key]=now; jset('fired', lastFired); return true;
+}
+function fire(kind, body){
+  if(!dedupOk(kind+'|'+body.split('，')[0])) return;
+  try{ if(hasBridge) WatchBridge.notify('⚠️ '+kind, body); }catch(e){}
+  return {kind, body};
+}
+function checkRules(){
+  const alerts=[], prevBasis=jget('prevBasis',{});
+  const now=new Date(), hm=now.getHours()*100+now.getMinutes();
+  const trading = now.getDay()>=1 && now.getDay()<=5 && ((930<=hm&&hm<=1130)||(1300<=hm&&hm<=1500));
+  /* 期指危机 + 跳扩 */
+  for(const p of ['IM','IC']){
+    const f=FUT[p]; if(!f||f.basis_pct==null) continue;
+    if(f.basis_pct<=-3.0){ const a=fire('危机指纹', p+'基差率'+f.basis_pct+'%，越过-3%警戒'); if(a)alerts.push(a); }
+    const pp=prevBasis[p];
+    if(pp!=null && (f.basis_pct-pp)<=-1.0){
+      const a=fire('贴水跳扩', p+'基差'+f.basis_pct+'%较昨收'+pp+'%明显扩张'); if(a)alerts.push(a);
+    }
+  }
+  if(trading){
+    for(const c of ['sh000688','sz399006']){
+      const r=Q[c]; if(!r) continue;
+      if(r.pct<=-2.5){ const a=fire('急跌', r.name+' '+r.pct+'%，现价'+r.price); if(a)alerts.push(a); }
+    }
+    for(const it of WL.items){
+      const r=Q[it.code]; if(!r) continue;
+      for(const lv of (it.levels||[])){
+        if(!lv.price) continue;
+        let hit=null;
+        if(lv.side==='down' && r.price<=lv.price) hit='跌破'+lv.label+' '+lv.price;
+        else if(lv.side==='up' && r.price>=lv.price) hit='触及'+lv.label+' '+lv.price;
+        else if(lv.side==='down' && r.low && r.low<=lv.price && r.price>lv.price) hit='盘中下探'+lv.label+' '+lv.price+'后回稳';
+        else if(lv.side==='up' && r.high && r.high>=lv.price && r.price<lv.price) hit='盘中冲高'+lv.label+' '+lv.price+'后回落';
+        if(hit){ const a=fire(it.name, hit+'，现价'+r.price+'（'+r.pct+'%）'); if(a)alerts.push(a); }
+      }
+    }
+  }
+  return alerts;
+}
+
+/* ========== 渲染 ========== */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/</g,'&lt;');
+const fmt=(v,d)=> (v==null||!isFinite(v))?'<span class="miss">缺失</span>':(+v).toFixed(d==null?2:d);
+const pctH=(v)=> (v==null||!isFinite(v))?'<span class="miss">缺失</span>':`<span class="pct ${v>=0?'pos':'neg'}">${v>=0?'+':''}${(+v).toFixed(2)}%</span>`;
+
+let lastAlerts=[];
+function renderTrade(){
+  const el=$('trade');
+  let has = Object.keys(Q).length>0;
+  if(!has){ el.innerHTML='<div class="card"><div class="miss">暂无数据，下拉「立即刷新」</div></div>'; return; }
+  let h='<div class="card"><h3>指数 <span>'+esc(Q['sh000001']?Q['sh000001'].time:'')+'</span></h3>';
+  for(const [n,c] of [['上证','sh000001'],['创业板','sz399006'],['科创50','sh000688'],['上证50','sh000016'],['沪深300','sh000300'],['中证1000','sh000852']]){
+    const r=Q[c]; if(!r) continue;
+    h+=`<div class="row"><span class="n">${esc(r.name||n)}</span><span>${fmt(r.price)}</span>${pctH(r.pct)}</div>`;
+  }
+  h+='</div><div class="card"><h3>期指基差 <span>现货=腾讯收盘口径</span></h3>';
+  for(const p of ['IF','IH','IC','IM']){
+    const f=FUT[p];
+    if(!f||f.basis_pct==null){ h+=`<div class="row"><span class="n">${p}</span><span class="miss">基差缺失</span></div>`; continue; }
+    h+=`<div class="row"><span class="n">${p}</span><span>${fmt(f.close)}</span><span>基差 <b class="${f.basis_pct<=-3?'hit':''}" style="${f.basis_pct<=-3?'color:var(--warn)':''}">${pctH(f.basis_pct)}</b></span></div>`;
+  }
+  h+='</div>';
+  if(lastAlerts.length) h+='<div class="card"><h3>本轮触发</h3>'+lastAlerts.map(a=>`<div class="alert">${esc(a.kind)}：${esc(a.body)}</div>`).join('')+'</div>';
+  el.innerHTML=h;
+}
+function renderWatch(){
+  const el=$('watch');
+  let h='<div class="card"><h3>自选与价位 <span>'+WL.items.length+' 个</span></h3>';
+  for(const it of WL.items){
+    const r=Q[it.code];
+    h+=`<div class="row"><span class="n">${esc(it.name)}</span>`;
+    if(r) h+=`<span>${fmt(r.price)} ${pctH(r.pct)}</span></div>`;
+    else h+='<span class="miss">未取到</span></div>';
+    for(const lv of (it.levels||[])){
+      const hitNow = r && ((lv.side==='down'&&r.price<=lv.price)||(lv.side==='up'&&r.price>=lv.price));
+      h+=`<div class="lvl">${lv.label} <b>${lv.price}</b> ${lv.side==='up'?'↑':'↓'} ${hitNow?'<span class="hit">◆ 现价已越过</span>':''}</div>`;
+    }
+    if(!(it.levels||[]).length) h+='<div class="lvl muted">（未设价位）</div>';
+  }
+  h+='</div>';
+  el.innerHTML=h;
+}
+function renderSet(){
+  const el=$('set');
+  const pb=jget('prevBasis',{});
+  let h='<div class="card"><h3>昨日收盘基差基线</h3>';
+  for(const p of ['IF','IH','IC','IM']){
+    h+=`<div class="field"><span class="lb">${p}基差%</span><input type="number" step="0.01" id="pb-${p}" value="${pb[p]!=null?pb[p]:''}" placeholder="-2.00"></div>`;
+  }
+  h+='<button class="btn pri" id="savePb">保存基线（用于跳扩对比）</button>';
+  h+='<div class="set" style="margin-top:8px">每日收盘后把当日基差填进来，次日盘中就能检测「单日跳扩≥1pp」。</div></div>';
+  h+='<div class="card"><h3>触发规则</h3><div class="set">· IM/IC 基差 ≤ -3%，或较昨收扩张 ≥ 1pp<br>· 自选价位双向触及（30分钟去重）<br>· 科创50/创业板盘中跌 ≥ 2.5%（仅交易时段）</div></div>';
+  h+='<div class="card"><h3>数据导出</h3><button class="btn" id="expBtn">导出配置 JSON</button> <button class="btn" id="clrBtn">清空去重缓存</button></div>';
+  h+='<div class="card"><div class="set">数据源：腾讯行情+新浪期货（基差口径：昨结算=(涨停+跌停)/2）。<br>所有数据仅存本机；不含任何账户信息。</div></div>';
+  el.innerHTML=h;
+  $('savePb').onclick=()=>{
+    const nb={};
+    for(const p of ['IF','IH','IC','IM']){
+      const v=parseFloat($('pb-'+p).value);
+      if(isFinite(v)) nb[p]=v;
+    }
+    jset('prevBasis', nb);
+    if(hasBridge) WatchBridge.toast('基线已保存');
+  };
+  $('expBtn').onclick=()=>{
+    const data=JSON.stringify({wl:WL, prevBasis:jget('prevBasis',{})}, null, 1);
+    const blob=new Blob([data],{type:'application/json'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob); a.download='watchapp-config.json'; a.click();
+  };
+  $('clrBtn').onclick=()=>{ lastFired={}; jset('fired',{}); if(hasBridge)WatchBridge.toast('已清空'); };
+}
+
+/* ========== 主流程 ========== */
+let lastRun=0;
+let fetchFailCount=0;
+async function refresh(silent){
+  $('st').textContent='抓取中…';
+  try{
+    await fetchAll();
+    fetchFailCount=0;
+    lastAlerts=checkRules();
+    lastRun=Date.now();
+    const tt=new Date();
+    $('st').textContent=tt.toLocaleTimeString('zh-CN',{hour12:false})+' 更新';
+  }catch(e){
+    fetchFailCount++;
+    $('st').textContent='抓取失败·点重试';
+    if(fetchFailCount===1&&!silent){ $('netfail').style.display=''; }
+  }
+  renderTrade();
+  if($('watch').style.display!=='none') renderWatch();
+}
+function v(t){
+  for(const x of ['trade','watch','set']){
+    $(x).style.display = x===t?'':'none';
+    $('b-'+x).classList.toggle('on', x===t);
+  }
+  if(t==='watch') renderWatch();
+  if(t==='set') renderSet();
+}
+for(const b of document.querySelectorAll('.tabs button, .nav button')){
+  b.addEventListener('click', ()=>v(b.dataset ? b.dataset.v||b.id.replace('b-','') : b.id.replace('b-','')));
+}
+/* 修正：nav 按钮没有 data-v —— 统一用 id */
+for(const id of ['b-trade','b-watch','b-set']){
+  const t=id.replace('b-','');
+  $(id).addEventListener('click', ()=>v(t));
+  document.querySelector('.nav button#b-'+t) && 0;
+}
+/* nav 按钮：给它们同样 id 处理 —— 简化：nav 按钮遍历 */
+const navBtns=document.querySelectorAll('.nav button');
+navBtns.forEach((nb,i)=>{
+  const names=['trade','watch','set'];
+  nb.addEventListener('click', ()=>v(names[i]));
+});
+/* 刷新按钮：点标题 */
+$('st').style.cursor='pointer';
+$('st').addEventListener('click', ()=>refresh(false));
+refresh(true);
+setInterval(()=>{
+  const now=new Date(), hm=now.getHours()*100+now.getMinutes();
+  const dow=now.getDay();
+  if(dow>=1&&dow<=5&&((930<=hm&&hm<=1130)||(1300<=hm&&hm<=1500))) refresh(true);
+}, 10*60*1000);
+</script>
+</body>
+</html>
