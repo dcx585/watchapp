@@ -1,22 +1,266 @@
 {
-  "comment": "自选与价位。levels: support支撑/resist压力/watch观察。directional: up=向上触发, down=向下触发。价位为空则不触发。",
-  "updated": "2026-12-23",
-  "items": [
-    {"code": "sh000688", "name": "科创50", "kind": "index",
-     "levels": [
-       {"label": "下平台", "price": 1200.0, "side": "down"},
-       {"label": "破位价", "price": 1270.0, "side": "down"},
-       {"label": "颈线", "price": 1280.0, "side": "up"},
-       {"label": "MA60带", "price": 1360.0, "side": "up"}
-     ]},
-    {"code": "sh588000", "name": "科创50ETF华夏", "kind": "etf", "levels": []},
-    {"code": "sh512480", "name": "半导体ETF", "kind": "etf", "levels": []},
-    {"code": "sh512400", "name": "有色金属ETF", "kind": "etf",
-     "levels": [
-       {"label": "年内低点", "price": 0.98, "side": "down"},
-       {"label": "半年线", "price": 1.08, "side": "up"}
-     ]},
-    {"code": "sh560530", "name": "中证A500ETF", "kind": "etf", "levels": []},
-    {"code": "sh000510", "name": "中证A500指数", "kind": "index", "levels": []}
-  ]
+ "comment": "自选与价位。levels: support支撑/resist压力/watch观察。directional: up=向上触发, down=向下触发。价位为空则不触发。",
+ "updated": "2026-12-24",
+ "items": [
+  {
+   "code": "sh000688",
+   "name": "科创50",
+   "kind": "index",
+   "levels": [
+    {
+     "label": "下平台",
+     "price": 1200.0,
+     "side": "down"
+    },
+    {
+     "label": "破位价",
+     "price": 1270.0,
+     "side": "down"
+    },
+    {
+     "label": "颈线",
+     "price": 1280.0,
+     "side": "up"
+    },
+    {
+     "label": "MA60带",
+     "price": 1360.0,
+     "side": "up"
+    },
+    {
+     "label": "MA60收复(自动)",
+     "price": 1325.8,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "10日低(自动)",
+     "price": 1233.8,
+     "side": "down",
+     "auto": true
+    },
+    {
+     "label": "10日高(自动)",
+     "price": 1373.2,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "年内低(自动)",
+     "price": 1132.3,
+     "side": "down",
+     "auto": true
+    }
+   ]
+  },
+  {
+   "code": "sh588000",
+   "name": "科创50ETF华夏",
+   "kind": "etf",
+   "levels": [
+    {
+     "label": "T预警(减半)",
+     "price": 1.24,
+     "side": "down"
+    },
+    {
+     "label": "止损位(清)",
+     "price": 1.234,
+     "side": "down"
+    },
+    {
+     "label": "MA60收复(自动)",
+     "price": 1.401,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "10日低(自动)",
+     "price": 1.306,
+     "side": "down",
+     "auto": true
+    },
+    {
+     "label": "10日高(自动)",
+     "price": 1.451,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "年内低(自动)",
+     "price": 1.197,
+     "side": "down",
+     "auto": true
+    }
+   ]
+  },
+  {
+   "code": "sh512480",
+   "name": "半导体ETF",
+   "kind": "etf",
+   "levels": [
+    {
+     "label": "MA60收复(自动)",
+     "price": 0.811,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "10日低(自动)",
+     "price": 0.741,
+     "side": "down",
+     "auto": true
+    },
+    {
+     "label": "10日高(自动)",
+     "price": 0.829,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "年内低(自动)",
+     "price": 0.688,
+     "side": "down",
+     "auto": true
+    }
+   ]
+  },
+  {
+   "code": "sh512400",
+   "name": "有色金属ETF",
+   "kind": "etf",
+   "levels": [
+    {
+     "label": "年内低点",
+     "price": 0.98,
+     "side": "down"
+    },
+    {
+     "label": "半年线",
+     "price": 1.08,
+     "side": "up",
+     "stale": true,
+     "stale_reason": "连续3日收于1.08上方"
+    },
+    {
+     "label": "MA60收复(自动)",
+     "price": 1.407,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "10日低(自动)",
+     "price": 1.287,
+     "side": "down",
+     "auto": true
+    },
+    {
+     "label": "10日高(自动)",
+     "price": 1.354,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "年内低(自动)",
+     "price": 1.213,
+     "side": "down",
+     "auto": true
+    }
+   ]
+  },
+  {
+   "code": "sh560530",
+   "name": "中证A500ETF",
+   "kind": "etf",
+   "levels": [
+    {
+     "label": "MA60收复(自动)",
+     "price": 1.053,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "10日低(自动)",
+     "price": 1.007,
+     "side": "down",
+     "auto": true
+    },
+    {
+     "label": "10日高(自动)",
+     "price": 1.037,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "年内低(自动)",
+     "price": 0.978,
+     "side": "down",
+     "auto": true
+    }
+   ]
+  },
+  {
+   "code": "sh000510",
+   "name": "中证A500指数",
+   "kind": "index",
+   "levels": [
+    {
+     "label": "MA60收复(自动)",
+     "price": 4925.3,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "10日低(自动)",
+     "price": 4707.3,
+     "side": "down",
+     "auto": true
+    },
+    {
+     "label": "10日高(自动)",
+     "price": 4853.2,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "年内低(自动)",
+     "price": 4582.3,
+     "side": "down",
+     "auto": true
+    }
+   ]
+  },
+  {
+   "code": "sh513530",
+   "name": "港股通红利ETF",
+   "kind": "etf",
+   "levels": [
+    {
+     "label": "MA60收复(自动)",
+     "price": 1.512,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "10日低(自动)",
+     "price": 1.447,
+     "side": "down",
+     "auto": true
+    },
+    {
+     "label": "10日高(自动)",
+     "price": 1.509,
+     "side": "up",
+     "auto": true
+    },
+    {
+     "label": "年内低(自动)",
+     "price": 1.421,
+     "side": "down",
+     "auto": true
+    }
+   ]
+  }
+ ],
+ "levels_auto_refreshed": "2026-12-24"
 }

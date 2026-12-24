@@ -154,6 +154,55 @@ public class MainActivity extends Activity {
                 out.close();
             } catch (Exception ignored) {}
         }
+
+        /* ===== 独立后台（2026-12-24）: 文件读取、目录列表、服务开关 ===== */
+
+        /** 读 filesDir 下相对路径文件（含子目录），不存在返回 "" */
+        @JavascriptInterface
+        public String fileRead(String rel) {
+            String safe = rel == null ? "" : rel.replaceAll("\\.\\.", "").replaceAll("^/+", "");
+            try {
+                java.io.File f = new java.io.File(getFilesDir(), safe);
+                if (!f.exists() || !f.isFile()) return "";
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                byte[] buf = new byte[(int) f.length()];
+                in.read(buf); in.close();
+                return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+            } catch (Exception e) { return ""; }
+        }
+
+        /** 列 filesDir 相对目录下的文件名，按名排序返回 JSON 数组字符串 */
+        @JavascriptInterface
+        public String fileList(String relDir) {
+            String safe = relDir == null ? "" : relDir.replaceAll("\\.\\.", "").replaceAll("^/+", "");
+            try {
+                java.io.File d = safe.isEmpty() ? getFilesDir() : new java.io.File(getFilesDir(), safe);
+                if (!d.exists() || !d.isDirectory()) return "[]";
+                String[] names = d.list();
+                java.util.Arrays.sort(names == null ? new String[0] : names);
+                org.json.JSONArray a = new org.json.JSONArray();
+                for (String n : names != null ? names : new String[0]) a.put(n);
+                return a.toString();
+            } catch (Exception e) { return "[]"; }
+        }
+
+        /** 开启后台常驻服务 */
+        @JavascriptInterface
+        public void startKeep() {
+            WatchKeepService.ensure(getApplicationContext());
+        }
+
+        /** 关闭后台常驻服务 */
+        @JavascriptInterface
+        public void stopKeep() {
+            WatchKeepService.stop(getApplicationContext());
+        }
+
+        /** 立即手动触发一轮盘后采集（调试用） */
+        @JavascriptInterface
+        public void manualClose() {
+            new Thread(() -> WatchEngine.dailyClose(getApplicationContext())).start();
+        }
     }
 
     @Override

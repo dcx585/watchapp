@@ -197,6 +197,19 @@ def main():
     body = f"科创50 {rec['indices'].get('sh000688', {}).get('pct', '?')}% | " + \
            ('缺失:' + ','.join(missing) if missing else '数据齐全')
     notify('盘后记录 ' + date, body)
+    # 价位自动刷新 + 仪表盘数据重嵌入
+    try:
+        lv_out = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'levels.py'), 'refresh'],
+                                capture_output=True, text=True, timeout=120).stdout
+        print(lv_out.strip())
+    except Exception as e:
+        print('levels refresh err:', e)
+    try:
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_html.py')],
+                       capture_output=True, text=True, timeout=60)
+        print('dashboard exported')
+    except Exception as e:
+        print('export err:', e)
     print(f"saved {date}.json in {secs}s missing={missing}")
 
 

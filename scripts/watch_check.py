@@ -44,6 +44,9 @@ def main():
             jump = bp - pp  # 负值更大=扩张
             if jump <= -1.0:
                 alerts.append((f'{p}贴水跳扩', f'{p}基差{bp:.2f}%较昨收{pp:.2f}%扩张{abs(jump):.2f}pp'))
+            widen = pp - bp
+            if 0.30 <= widen < 1.0 and bp <= -2.5:
+                alerts.append((f'{p}贴水加速', f'{p}基差{bp:.2f}%较昨收{pp:.2f}%扩张{widen:.2f}pp，贴水加深中'))
 
     # ---- 规则3: 急跌 ----
     for c in ('sh000688', 'sz399006'):
@@ -102,6 +105,13 @@ def main():
 
     save_live({'time': ts, 'date': now_bj().strftime('%Y-%m-%d'),
                'indices': idx, 'futures': fut, 'alerts': alerts})
+    # 数据落盘后立即重嵌入仪表盘（下次打开即为新数据）
+    try:
+        import subprocess
+        subprocess.run(['python3', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_html.py')],
+                       capture_output=True, text=True, timeout=60)
+    except Exception:
+        pass
     if sent or force:
         print(f"{ts} sent={sent} alerts={len(alerts)}")
 

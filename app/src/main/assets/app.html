@@ -287,9 +287,28 @@ function renderSet(){
   h+='<button class="btn pri" id="savePb">保存基线（用于跳扩对比）</button>';
   h+='<div class="set" style="margin-top:8px">每日收盘后把当日基差填进来，次日盘中就能检测「单日跳扩≥1pp」。</div></div>';
   h+='<div class="card"><h3>触发规则</h3><div class="set">· IM/IC 基差 ≤ -3%，或较昨收扩张 ≥ 1pp<br>· 自选价位双向触及（30分钟去重）<br>· 科创50/创业板盘中跌 ≥ 2.5%（仅交易时段）</div></div>';
+  h+='<div class="card"><h3>后台常驻服务</h3>'
+    +'<div class="set" id="keepStatus">检测中…</div>'
+    +'<div style="margin-top:8px"><button class="btn pri" id="keepOn">开启后台值守</button> '
+    +'<button class="btn" id="keepOff">关闭</button> '
+    +'<button class="btn" id="manualCloseBtn">手动跑盘后采集</button></div>'
+    +'<div class="set" style="margin-top:8px">开启后：盘中10分钟巡检并推送通知、15:40自动盘后复盘、08:30自动周/月/季报，全部存本机，退出App也持续运行（会有一条常驻低优先级通知）。</div>'
+    +'<div class="set" id="keepLog" style="margin-top:6px"></div></div>';
+  h+='<div class="card"><h3>本地记录与报告</h3><div id="localRecs" class="set">加载中…</div></div>';
   h+='<div class="card"><h3>数据导出</h3><button class="btn" id="expBtn">导出配置 JSON</button> <button class="btn" id="clrBtn">清空去重缓存</button></div>';
   h+='<div class="card"><div class="set">数据源：腾讯行情+新浪期货（基差口径：昨结算=(涨停+跌停)/2）。<br>所有数据仅存本机；不含任何账户信息。</div></div>';
   el.innerHTML=h;
+  renderKeep();
+  renderLocalRecs();
+  $('keepOn') && ($('keepOn').onclick=()=>{
+    if(hasBridge){ WatchBridge.startKeep(); WatchBridge.toast('后台值守已开启'); setTimeout(renderKeep,800); }
+  });
+  $('keepOff') && ($('keepOff').onclick=()=>{
+    if(hasBridge){ WatchBridge.stopKeep(); WatchBridge.toast('后台值守已关闭'); setTimeout(renderKeep,800); }
+  });
+  $('manualCloseBtn') && ($('manualCloseBtn').onclick=()=>{
+    if(hasBridge){ WatchBridge.manualClose(); WatchBridge.toast('盘后采集中（约10秒，稍后刷新查看）'); }
+  });
   $('savePb').onclick=()=>{
     const nb={};
     for(const p of ['IF','IH','IC','IM']){
@@ -306,6 +325,60 @@ function renderSet(){
     a.href=URL.createObjectURL(blob); a.download='watchapp-config.json'; a.click();
   };
   $('clrBtn').onclick=()=>{ lastFired={}; jset('fired',{}); if(hasBridge)WatchBridge.toast('已清空'); };
+}
+
+/* ===== 后台服务与本地记录（独立运行 2026-12-24） ===== */
+function fileRead(p){ try{ return hasBridge? (WatchBridge.fileRead(p)||'') : ''; }catch(e){ return ''; } }
+function fileList(p){ try{ return hasBridge? JSON.parse(WatchBridge.fileList(p)||'[]') : []; }catch(e){ return []; } }
+function renderKeep(){
+  const el=$('keepStatus'); if(!el) return;
+  let st={};
+  try{ st=JSON.parse(fileRead('state')||'{}'); }catch(e){}
+  const on=st.keepalive===true;
+  el.innerHTML= on
+    ? '<b style="color:var(--down);">● 后台值守运行中</b>'+(st.keepalive_on_at?('（自 '+st.keepalive_on_at+'）'):'')
+    : '<span class="miss">○ 未开启（App关闭后不会自动采集）</span>';
+  const lg=$('keepLog');
+  if(lg){
+    let lines=[];
+    if(st.lastCheck) lines.push('上次盘中巡检: '+new Date(st.lastCheck).toLocaleString('zh-CN'));
+    if(st.lastCloseDate) lines.push('上次盘后采集: '+st.lastCloseDate+(st.lastCloseResult?' · '+String(st.lastCloseResult).split('\n')[0]:''));
+    if(st.lastReport) lines.push('上次报告: '+st.lastReport);
+    lg.innerHTML=lines.length?lines.map(x=>'· '+x).join('<br>'):'';
+  }
+}
+function renderLocalRecs(){
+  const el=$('localRecs'); if(!el) return;
+  if(!hasBridge){ el.innerHTML='<span class="miss">仅App内可用（浏览器预览无本地存储）</span>'; return; }
+  const recs=fileList('data/records').filter(f=>/^\d{4}-\d{2}-\d{2}\.json$/.test(f));
+  const rpts=fileList('data/reports').filter(f=>f.endsWith('.md'));
+  let h='';
+  if(rpts.length){
+    h+='<div style="margin-bottom:4px"><b>报告：</b></div>';
+    h+=rpts.slice().reverse().slice(0,8).map(f=>{
+      const name=f.replace('.md','');
+      return `<div class="lvl"><a href="javascript:void(0)" onclick="showLocal('data/reports/${f}')">📄 ${name}</a></div>`;
+    }).join('');
+  } else h+='<div class="lvl muted">暂无周/月/季报（周一/月初 08:30 自动生成）</div>';
+  if(recs.length){
+    h+='<div style="margin:6px 0 4px"><b>盘后记录：</b>共'+recs.length+'天</div>';
+    h+=`<div class="lvl"><a href="javascript:void(0)" onclick="showLocal('data/records/${recs[recs.length-1]}')">查看最新: ${recs[recs.length-1].replace('.json','')}</a></div>`;
+  } else h+='<div class="lvl muted">暂无盘后记录（15:40 后自动生成）</div>';
+  el.innerHTML=h;
+}
+function showLocal(path){
+  const txt=fileRead(path);
+  const el=$('localRecs');
+  if(!txt){ el.innerHTML='<div class="miss">文件为空或不存在</div>'; return; }
+  el.innerHTML=`<div class="lvl" style="max-height:300px;overflow:auto;white-space:pre-wrap;background:#f8f8f8;padding:8px;border-radius:8px">${txt.replace(/</g,'&lt;')}</div>`
+    +'<div class="lvl" style="margin-top:4px"><a href="javascript:void(0)" onclick="renderLocalRecs()">← 返回列表</a></div>';
+}
+/* App 启动且用户曾开启过服务 → 自动恢复（进程被杀后由 START_STICKY/开机广播接力） */
+if(hasBridge){
+  try{
+    const st=JSON.parse(fileRead('state')||'{}');
+    if(st.keepalive===true) WatchBridge.startKeep();
+  }catch(e){}
 }
 
 /* ========== 主流程 ========== */
