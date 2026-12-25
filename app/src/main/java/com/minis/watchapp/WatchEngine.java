@@ -732,6 +732,63 @@ public class WatchEngine {
 
     /* ================= 盘后采集 ================= */
 
+    /**
+     * 次日早晨回填 T+1 数据：两融 + 沪市ETF份额 + 纳指详情。
+     * 只补缺失项，不覆盖已有值；若全部已填则静默跳过。
+     */
+    public static String refreshPrevDay(Context c) {
+        try {
+            /* 找到最近一个早于今天的、存在记录的交易日 */
+            File dir = sub(c, "data/records");
+            String[] fs = dir.list();
+            if (fs == null) return "";
+            String today = nowDate();
+            String target = null;
+            for (String f : fs) {
+                if (!f.matches("\\d{4}-\\d{2}-\\d{2}\\.json")) continue;
+                String d = f.substring(0, 10);
+                if (d.compareTo(today) < 0 && (target == null || d.compareTo(target) > 0)) target = d;
+            }
+            if (target == null) return "";
+
+            JSONObject rec = new JSONObject(readText(sub(c, "data/records/" + target + ".json")));
+            boolean changed = false;
+
+            /* 回填 ETF 份额（T+1，早晨应已发布 target 当日数据） */
+            JSONObject es = rec.optJSONObject("etf_shares");
+            if (es == null || !"ok".equals(es.optString("status"))
+                    || !es.optString("actual_date", "").startsWith(target)) {
+                JSONObject fresh = etfSharesSnapshot(target);
+                if ("ok".equals(fresh.optString("status"))
+                        && fresh.optString("actual_date", "").startsWith(target)) {
+                    rec.put("etf_shares", fresh);
+                    changed = true;
+                }
+            }
+            /* 回填两融（早间电报发布 T-1 数据） */
+            String marg = rec.optString("margin_telegram", "缺失");
+            if (marg.isEmpty() || "缺失".equals(marg)) {
+                JSONArray tels = clsToday(); /* 今天早上发的电报，内容是 target 的两融 */
+                String t = findTelegram(tels, "融资余额");
+                if (!"缺失".equals(t)) {
+                    rec.put("margin_telegram", t);
+                    changed = true;
+                }
+            }
+            if (!changed) return "昨日记录已完整，无需回填";
+
+            writeText(recFile(c, target), rec.toString());
+            exportDashboard(c);
+            return "已回填 " + target + " 的两融/ETF份额数据";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    static File recFile(Context c, String date) {
+        return sub(c, "data/records/" + date + ".json");
+    }
+
     public static String dailyClose(Context c) {
         String date = nowDate();
         File recFile = sub(c, "data/records/" + date + ".json");
@@ -895,71 +952,196 @@ public class WatchEngine {
                 }
             }
             java.util.Collections.sort(dates);
-            StringBuilder L = new StringBuilder();
             String cn = "weekly".equals(kind) ? "周报" : "monthly".equals(kind) ? "月报" : "季报";
+            StringBuilder L = new StringBuilder();
             L.append("## ").append(cn).append(' ').append(start).append(" ~ ").append(end)
-                    .append("（数据覆盖 ").append(dates.size()).append(" 个交易日）\n\n");
+                    .append("（覆盖 ").append(dates.size()).append(" 个交易日）\n\n");
             if (dates.isEmpty()) {
                 L.append("全期无盘后记录，无法出报。\n");
-            } else {
-                JSONObject first = new JSONObject(readText(sub(c, "data/records/" + dates.get(0) + ".json")));
-                JSONObject last = new JSONObject(readText(sub(c, "data/records/" + dates.get(dates.size() - 1) + ".json")));
-                L.append("### 区间涨跌\n");
-                String[][] idxDefs = {{"上证", "sh000001"}, {"深成", "sz399001"}, {"创业板", "sz399006"},
-                        {"科创50", "sh000688"}, {"上证50", "sh000016"}, {"沪深300", "sh000300"},
-                        {"中证500", "sh000905"}, {"中证1000", "sh000852"}};
-                for (String[] def : idxDefs) {
-                    JSONObject a = first.optJSONObject("indices").optJSONObject(def[1]);
-                    JSONObject b = last.optJSONObject("indices").optJSONObject(def[1]);
-                    if (a != null && b != null && a.optDouble("prev", 0) > 0 && b.optDouble("price", 0) > 0) {
-                        double cum = (b.getDouble("price") / a.getDouble("prev") - 1) * 100;
-                        L.append("- ").append(def[0]).append(": ")
-                                .append(String.format(Locale.US, "%+.2f%%", cum))
-                                .append("（").append(a.optDouble("prev", 0)).append(" → ")
-                                .append(b.optDouble("price", 0)).append("）\n");
-                    }
-                }
-                L.append("\n### 科创50 逐日 / 期指\n");
-                int ups = 0, days = 0;
-                double imMin = 0, imMax = 0;
-                long doiSum = 0;
-                boolean imAny = false, imFirst = true;
-                for (String d : dates) {
-                    JSONObject r = new JSONObject(readText(sub(c, "data/records/" + d + ".json")));
-                    JSONObject kc = r.optJSONObject("indices").optJSONObject("sh000688");
-                    JSONObject im = r.optJSONObject("futures").optJSONObject("IM");
-                    double p = kc == null ? 0 : kc.optDouble("pct", 0);
-                    if (kc != null && kc.has("pct")) { days++; if (p > 0) ups++; }
-                    double bp = im == null || im.isNull("basis_pct") ? 0 : im.optDouble("basis_pct", 0);
-                    long doi = im == null ? 0 : im.optLong("d_oi", 0);
-                    if (im != null && "ok".equals(im.optString("status")) && im.has("basis_pct")) {
-                        imAny = true;
-                        if (imFirst) { imMin = bp; imMax = bp; imFirst = false; }
-                        if (bp < imMin) imMin = bp;
-                        if (bp > imMax) imMax = bp;
-                        doiSum += doi;
-                    }
-                    L.append("  - ").append(d).append(": 科创50 ")
-                            .append(String.format(Locale.US, "%+.2f%%", p));
-                    if (im != null && !im.isNull("basis_pct"))
-                        L.append(" | IM ").append(String.format(Locale.US, "%+.2f%%", bp))
-                                .append(" ΔOI ").append(doi >= 0 ? "+" : "").append(doi);
-                    L.append('\n');
-                }
-                if (imAny) {
-                    L.append("- IM基差区间: 最深 ").append(String.format(Locale.US, "%.2f%%", imMin))
-                            .append(" ~ 最浅 ").append(String.format(Locale.US, "%.2f%%", imMax)).append('\n');
-                    L.append("- IM日增合计: ").append(doiSum >= 0 ? "+" : "").append(doiSum)
-                            .append(" 手").append('\n');
-                }
-                L.append("- 上涨 ").append(ups).append(" 天 / 下跌 ").append(days - ups).append(" 天\n");
+                writeText(sub(c, "data/reports/" + kind + "_" + end + ".md"), L.toString());
+                return "data/reports/" + kind + "_" + end + ".md";
             }
+            List<JSONObject> recs = new ArrayList<>();
+            for (String d : dates) {
+                try { recs.add(new JSONObject(readText(sub(c, "data/records/" + d + ".json")))); }
+                catch (Exception e) { recs.add(new JSONObject()); }
+            }
+            JSONObject first = recs.get(0), last = recs.get(recs.size() - 1);
+
+            /* 一、行情 */
+            L.append("**一、行情**\n");
+            String[][] idxDefs = {{"上证", "sh000001"}, {"深成", "sz399001"}, {"创业板", "sz399006"},
+                    {"科创50", "sh000688"}, {"上证50", "sh000016"}, {"沪深300", "sh000300"},
+                    {"中证500", "sh000905"}, {"中证1000", "sh000852"}};
+            for (String[] def : idxDefs) {
+                JSONObject a = first.optJSONObject("indices") == null ? null
+                        : first.optJSONObject("indices").optJSONObject(def[1]);
+                JSONObject b = last.optJSONObject("indices") == null ? null
+                        : last.optJSONObject("indices").optJSONObject(def[1]);
+                if (a != null && b != null && a.optDouble("prev", 0) > 0 && b.optDouble("price", 0) > 0) {
+                    double cum = (b.getDouble("price") / a.getDouble("prev") - 1) * 100;
+                    L.append("- ").append(def[0]).append(" 区间 ")
+                            .append(String.format(Locale.US, "%+.2f%%", cum))
+                            .append("（").append(a.optDouble("prev", 0)).append(" → ")
+                            .append(b.optDouble("price", 0)).append("）\n");
+                }
+            }
+            int ups = 0, days = 0;
+            String worstDay = "", bestDay = "";
+            double worst = 99, best = -99;
+            for (int i = 0; i < recs.size(); i++) {
+                JSONObject ix = recs.get(i).optJSONObject("indices");
+                if (ix == null) continue;
+                JSONObject kc = ix.optJSONObject("sh000688");
+                if (kc == null || !kc.has("pct")) continue;
+                double p = kc.getDouble("pct");
+                days++;
+                if (p > 0) ups++;
+                if (p < worst) { worst = p; worstDay = dates.get(i); }
+                if (p > best) { best = p; bestDay = dates.get(i); }
+            }
+            L.append("- 科创50: ").append(ups).append(" 涨 / ").append(days - ups).append(" 跌")
+                    .append(worst < 99 ? "，最差单日 " + String.format(Locale.US, "%+.2f%%", worst) + "（" + worstDay + "）" : "")
+                    .append(best > -99 ? "，最好单日 " + String.format(Locale.US, "%+.2f%%", best) + "（" + bestDay + "）" : "")
+                    .append('\n');
+
+            /* 二、宽度与情绪 */
+            L.append("\n**二、宽度与情绪**\n");
+            int ztSum = 0, ztN = 0, jjSum = 0, jjN = 0, jjMax = 0;
+            for (JSONObject r : recs) {
+                String lb = r.optString("lianban_telegram", "");
+                Matcher mz = Pattern.compile("共(\\d+)股涨停").matcher(lb);
+                if (mz.find()) { ztSum += Integer.parseInt(mz.group(1)); ztN++; }
+                Matcher mj = Pattern.compile("晋级率(\\d+)%").matcher(lb);
+                if (mj.find()) {
+                    int v = Integer.parseInt(mj.group(1));
+                    jjSum += v; jjN++;
+                    if (v > jjMax) jjMax = v;
+                }
+            }
+            L.append("- 涨停: 日均 ").append(ztN > 0 ? ztSum / ztN : 0).append(" 家")
+                    .append(ztN > 0 ? "（共 " + ztN + " 日有数据）" : "（无数据）").append('\n');
+            if (jjN > 0) {
+                int avg = jjSum / jjN;
+                L.append("- 晋级率: 日均 ").append(avg).append("%，最高 ").append(jjMax).append("%")
+                        .append(" → ").append(jjMax >= 35 ? "情绪修复过冰点"
+                                : avg < 20 ? "整体处于冰点区（<20%），短线情绪弱" : "偏弱区间").append('\n');
+            } else {
+                L.append("- 晋级率: 无数据\n");
+            }
+
+            /* 三、期指与基差 */
+            L.append("\n**三、期指与基差（现货收盘口径）**\n");
+            double imMin = 0, imMax = 0, ifMin = 0;
+            long imDoiSum = 0, ifDoiSum = 0;
+            boolean imAny = false, imFirst = true;
+            for (JSONObject r : recs) {
+                JSONObject fu = r.optJSONObject("futures");
+                if (fu == null) continue;
+                JSONObject im = fu.optJSONObject("IM");
+                if (im != null && "ok".equals(im.optString("status")) && im.has("basis_pct")) {
+                    double bp = im.getDouble("basis_pct");
+                    if (imFirst) { imMin = bp; imMax = bp; imFirst = false; }
+                    if (bp < imMin) imMin = bp;
+                    if (bp > imMax) imMax = bp;
+                    imDoiSum += im.optLong("d_oi", 0);
+                    imAny = true;
+                }
+                JSONObject jf = fu.optJSONObject("IF");
+                if (jf != null && "ok".equals(jf.optString("status"))) ifDoiSum += jf.optLong("d_oi", 0);
+            }
+            if (imAny) {
+                L.append("- IM 基差: 最深 ").append(String.format(Locale.US, "%.2f%%", imMin))
+                        .append("，最浅 ").append(String.format(Locale.US, "%.2f%%", imMax))
+                        .append(imMin <= -3 ? "（盘中出现危机级贴水）"
+                                : imMin <= -2.5 ? "（深贴水区间但未到危机线）" : "")
+                        .append('\n');
+                L.append("- IM 持仓日增合计 ").append(imDoiSum >= 0 ? "+" : "").append(imDoiSum)
+                        .append(" 手，IF 合计 ").append(ifDoiSum >= 0 ? "+" : "").append(ifDoiSum)
+                        .append(" 手\n");
+                if (imDoiSum < -5000)
+                    L.append("- 定性: 全期以减仓/空头回补为主，对冲盘未加码\n");
+                else if (imDoiSum > 5000)
+                    L.append("- 定性: 持仓显著增加，对冲/空头需求上升，警惕\n");
+                else
+                    L.append("- 定性: 持仓基本持平，常态化对冲\n");
+            } else {
+                L.append("- 该时期指数据缺失\n");
+            }
+
+            /* 四、资金 */
+            L.append("\n**四、资金**\n");
+            double mSum = 0;
+            int mN = 0, mNeg = 0, mPos = 0;
+            String mRun = "";
+            for (int i = 0; i < recs.size(); i++) {
+                double v = marginDelta(recs.get(i).optString("margin_telegram", ""));
+                if (!Double.isNaN(v)) {
+                    mSum += v; mN++;
+                    if (v < 0) mNeg++;
+                    if (v > 0) mPos++;
+                    mRun += dates.get(i).substring(5) + " " + String.format(Locale.US, "%+.1f", v) + "；";
+                }
+            }
+            if (mN > 0) {
+                L.append("- 两融: ").append(mN).append(" 日合计 ")
+                        .append(String.format(Locale.US, "%+.1f", mSum)).append(" 亿")
+                        .append(mNeg == mN ? "（每日净流出，杠杆连续退潮）"
+                                : mPos == mN ? "（每日净流入）" : "（有流出有流入）")
+                        .append('\n');
+                L.append("  - 逐日: ").append(mRun).append('\n');
+            } else {
+                L.append("- 两融: 无数据（次日 08:30 回填后重出报告可得）\n");
+            }
+            /* ETF 相邻日份额差 → 净申赎 */
+            double etfFlow = 0;
+            boolean etfAny = false;
+            for (int i = 1; i < recs.size(); i++) {
+                JSONObject a = recs.get(i - 1).optJSONObject("etf_shares");
+                JSONObject b = recs.get(i).optJSONObject("etf_shares");
+                if (a == null || b == null) continue;
+                JSONObject va = a.optJSONObject("vol_wan"), vb = b.optJSONObject("vol_wan");
+                if (va == null || vb == null) continue;
+                for (String k : new String[]{"300ETF", "500ETF", "50ETF", "科创50", "科创板50"}) {
+                    if (va.has(k) && vb.has(k)) {
+                        etfFlow += vb.optDouble(k) - va.optDouble(k);
+                        etfAny = true;
+                    }
+                }
+            }
+            if (etfAny) {
+                L.append("- 五大宽基ETF 份额净变动合计 ").append(String.format(Locale.US, "%+.0f", etfFlow))
+                        .append(" 万份 → ").append(etfFlow > 0 ? "净申购（有资金承接）"
+                                : etfFlow < 0 ? "净赎回（主动减仓）" : "持平").append('\n');
+            }
+
+            /* 五、每日盘面一句话（收评标题） */
+            L.append("\n**五、每日收评标题**\n");
+            for (int i = 0; i < recs.size(); i++) {
+                String sp = recs.get(i).optString("shouping_telegram", "");
+                int s0 = sp.indexOf("【");
+                int s1 = sp.indexOf("】");
+                if (s0 >= 0 && s1 > s0) {
+                    String title = sp.substring(s0 + 1, Math.min(s1, s0 + 60));
+                    L.append("- ").append(dates.get(i).substring(5)).append(" ").append(title).append('\n');
+                }
+            }
+            L.append("\n---\n*报告由 App 自动生成，数据覆盖不足的项如实标注；两融/沪市ETF份额为 T+1，报告窗口前会自动回填上一交易日。*\n");
+
             String path = "data/reports/" + kind + "_" + end + ".md";
             writeText(sub(c, path), L.toString());
-            /* 去重: 同区间同类型只保留最后一份 */
             return path;
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /** 从两融电报提取当日变动（亿），无数据返回 NaN */
+    static double marginDelta(String txt) {
+        if (txt == null || txt.isEmpty() || "缺失".equals(txt)) return Double.NaN;
+        Matcher m = Pattern.compile("(减少|增加)([\\d.]+)亿").matcher(txt);
+        if (!m.find()) return Double.NaN;
+        double v = Double.parseDouble(m.group(2));
+        return "减少".equals(m.group(1)) ? -v : v;
     }
 }

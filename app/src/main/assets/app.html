@@ -292,7 +292,7 @@ function renderSet(){
     +'<div style="margin-top:8px"><button class="btn pri" id="keepOn">开启后台值守</button> '
     +'<button class="btn" id="keepOff">关闭</button> '
     +'<button class="btn" id="manualCloseBtn">手动跑盘后采集</button></div>'
-    +'<div class="set" style="margin-top:8px">开启后：盘中10分钟巡检并推送通知、15:40自动盘后复盘、08:30自动周/月/季报，全部存本机，退出App也持续运行（会有一条常驻低优先级通知）。</div>'
+    +'<div class="set" style="margin-top:8px">开启后：盘中10分钟巡检并推送通知、每天18:00自动盘后复盘、次日早晨自动回填两融/ETF份额、08:30自动周/月/季报；全部存本机，退出App也持续运行（会有一条常驻低优先级通知，点它可回到本页面）。</div>'
     +'<div class="set" id="keepLog" style="margin-top:6px"></div></div>';
   h+='<div class="card"><h3>本地记录与报告</h3><div id="localRecs" class="set">加载中…</div></div>';
   h+='<div class="card"><h3>数据导出</h3><button class="btn" id="expBtn">导出配置 JSON</button> <button class="btn" id="clrBtn">清空去重缓存</button></div>';
@@ -370,6 +370,43 @@ function showLocal(path){
   const txt=fileRead(path);
   const el=$('localRecs');
   if(!txt){ el.innerHTML='<div class="miss">文件为空或不存在</div>'; return; }
+  /* JSON 盘后记录 → 格式化摘要显示；其余按原文显示 */  if(path.endsWith('.json') && !path.includes('index_data')){
+    try{ 
+      const d=JSON.parse(txt);
+      let h='<div style="max-height:340px;overflow:auto">';
+      h+=`<b>${d.date||''}</b> <span class="muted">${(d.generated||'').replace('T',' ').slice(0,16)}</span>`;
+      h+='<h4 style="margin:8px 0 2px;font-size:13px">指数</h4>';
+      const ix=d.indices||{};
+      for(const k in ix){ const r=ix[k]; if(r.status==='ok')
+        h+=`<div class="row"><span class="n">${r.name}</span><span>${r.price} <span class="${r.pct>=0?'pos':'neg'}">${r.pct>=0?'+':''}${r.pct}%</span></span></div>`;}
+      h+='<h4 style="margin:8px 0 2px;font-size:13px">期指基差</h4>';
+      const fu=d.futures||{};
+      for(const p of ['IF','IH','IC','IM']){ const r=fu[p];
+        if(!r||r.status!=='ok'){h+=`<div class="row"><span class="n">${p}</span><span class="miss">缺失</span></div>`;continue}
+        h+=`<div class="row"><span class="n">${p}</span><span>${r.close} 基差 <b>${r.basis_pct!=null?r.basis_pct+'%':'缺失'}</b> ΔOI ${r.d_oi>=0?'+':''}${r.d_oi}</span></div>`;}
+      h+='<h4 style="margin:8px 0 2px;font-size:13px">其他</h4>';
+      const tf=d.treasury_futures||{};
+      for(const p of ['TS','TF','T','TL']){ const r=tf[p]; if(r&&r.status==='ok')
+        h+=`<div class="lvl">${p} ${r.close} (${r.chg_settle>=0?'+':''}${r.chg_settle}) 持仓${r.d_oi>=0?'+':''}${r.d_oi}</div>`;}
+      const es=d.etf_shares||{};
+      if(es.status==='ok') h+=`<div class="lvl">ETF份额(${es.actual_date||es.date}): ${Object.entries(es.vol_wan||{}).map(([k,v])=>k+' '+(v/10000).toFixed(1)+'亿').join(' / ')}</div>`;
+      else h+='<div class="lvl muted">ETF份额: 缺失</div>';
+      const usd=d.us||{};
+      h+='<div class="lvl">美股: '+Object.keys(usd).map(k=>k+' '+usd[k].close+'('+(usd[k].pct>0?'+':'')+usd[k].pct+'%)').join(' / ')+'</div>';
+      const ust=d.ust||{};
+      if(ust.status==='ok') h+=`<div class="lvl">美债: 2Y ${ust.y2}% / 10Y ${ust.y10}% / 30Y ${ust.y30}%</div>`;
+      const cmds=d.commodities||{};
+      h+='<div class="lvl">商品: '+Object.keys(cmds).filter(k=>cmds[k].status==='ok').slice(0,9).map(k=>cmds[k].name+' '+(cmds[k].pct>0?'+':'')+cmds[k].pct+'%').join(' / ')+'</div>';
+      h+='<h4 style="margin:8px 0 2px;font-size:13px">电报摘要</h4>';
+      h+=`<div class="lvl">两融: ${d.margin_telegram||'缺失'}</div>`;
+      h+=`<div class="lvl">收评: ${d.shouping_telegram||'缺失'}</div>`;
+      h+=`<div class="lvl">连板: ${d.lianban_telegram||'缺失'}</div>`;
+      const notes=d.notes||[];
+      if(notes.length) h+='<h4 style="margin:8px 0 2px;font-size:13px">笔记</h4>'+notes.map(n=>`<div class="note"><span class="t">${n.t}</span><br>${n.x}</div>`).join('');
+      h+='</div><div class="lvl" style="margin-top:4px"><a href="javascript:void(0)" onclick="renderLocalRecs()">← 返回列表</a></div>';
+      el.innerHTML=h; return;
+    }catch(e){/* fall through to raw */}
+  }
   el.innerHTML=`<div class="lvl" style="max-height:300px;overflow:auto;white-space:pre-wrap;background:#f8f8f8;padding:8px;border-radius:8px">${txt.replace(/</g,'&lt;')}</div>`
     +'<div class="lvl" style="margin-top:4px"><a href="javascript:void(0)" onclick="renderLocalRecs()">← 返回列表</a></div>';
 }

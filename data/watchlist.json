@@ -1,6 +1,6 @@
 {
  "comment": "自选与价位。levels: support支撑/resist压力/watch观察。directional: up=向上触发, down=向下触发。价位为空则不触发。",
- "updated": "2026-12-24",
+ "updated": "2026-12-25",
  "items": [
   {
    "code": "sh000688",
@@ -59,14 +59,19 @@
    "kind": "etf",
    "levels": [
     {
-     "label": "T预警(减半)",
-     "price": 1.24,
+     "label": "恐慌下沿(再破不看)",
+     "price": 1.22,
      "side": "down"
     },
     {
-     "label": "止损位(清)",
-     "price": 1.234,
-     "side": "down"
+     "label": "回接观察A(收复昨收)",
+     "price": 1.263,
+     "side": "up"
+    },
+    {
+     "label": "回接确认B(企稳线)",
+     "price": 1.28,
+     "side": "up"
     },
     {
      "label": "MA60收复(自动)",

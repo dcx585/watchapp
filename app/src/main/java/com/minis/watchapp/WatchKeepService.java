@@ -122,12 +122,21 @@ public class WatchKeepService extends Service {
                 st.put("lastCheck", now);
                 changed = true;
             }
-            /* 盘后采集 15:40-16:30 窗口 */
-            if (WatchEngine.isWeekday() && WatchEngine.bjHM() >= 1540 && WatchEngine.bjHM() < 1630
+            /* 晚间采集 18:00-19:00 窗口（当日行情/收评/期指已发布；
+               两融与沪市ETF份额 T+1，由次日早晨回填） */
+            if (WatchEngine.isWeekday() && WatchEngine.bjHM() >= 1800 && WatchEngine.bjHM() < 1900
                     && !today.equals(lastClose)) {
                 String r = WatchEngine.dailyClose(this);
                 st.put("lastCloseDate", today);
                 st.put("lastCloseResult", r);
+                changed = true;
+            }
+            /* 早晨 08:30-09:30: 先回填昨日两融/ETF份额，再出定期报告 */
+            if (WatchEngine.isWeekday() && WatchEngine.bjHM() >= 830 && WatchEngine.bjHM() < 930
+                    && !today.equals(st.optString("lastRefreshDate", ""))) {
+                String rf = WatchEngine.refreshPrevDay(this);
+                st.put("lastRefreshDate", today);
+                st.put("lastRefreshResult", rf);
                 changed = true;
             }
             /* 定期报告 08:30-09:30 窗口（报告引擎内部判断周一/月初，否则静默） */
@@ -160,14 +169,24 @@ public class WatchKeepService extends Service {
                 ch.setSound(null, null);
                 nm.createNotificationChannel(ch);
             }
+            /* 点击通知直接回到 App（否则系统默认无动作，点了没反应） */
+            android.app.PendingIntent pi = null;
+            try {
+                Intent open = new Intent(this, MainActivity.class);
+                open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 31) flags |= android.app.PendingIntent.FLAG_IMMUTABLE;
+                pi = android.app.PendingIntent.getActivity(this, 9001, open, flags);
+            } catch (Exception ignored) {}
             Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
                     ? new Notification.Builder(this, "watch_keepalive")
                     : new Notification.Builder(this);
             b.setContentTitle("看盘哨兵 · 后台运行中")
-                    .setContentText("盘中10分钟巡检 · 15:40自动复盘 · 08:30定期报告")
+                    .setContentText("盘中10分钟巡检 · 18:00自动复盘 · 08:30定期报告")
                     .setSmallIcon(android.R.drawable.stat_notify_more)
                     .setOngoing(true)
                     .setPriority(Notification.PRIORITY_MIN);
+            if (pi != null) b.setContentIntent(pi);
             Notification n = b.build();
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
